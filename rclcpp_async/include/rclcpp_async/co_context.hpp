@@ -202,7 +202,8 @@ public:
       *this, std::move(client), std::move(request), {}, {}, false, nullptr, nullptr};
   }
 
-  /// Sleep for `duration` measured on the node clock, so it follows simulated time when `use_sim_time` is set.
+  /// Sleep for `duration` measured on the node clock, so it follows simulated time when
+  /// `use_sim_time` is set.
   SleepAwaiter sleep(std::chrono::nanoseconds duration)
   {
     return SleepAwaiter{*this, duration, nullptr, {}, {}, false, nullptr, false};
@@ -295,22 +296,23 @@ private:
     auto stream = std::make_shared<TimerStream>(*this);
     // As with subscribe(): dropping the stream stops and releases the timer.
     auto callback = [weak = std::weak_ptr(stream), this]() {
-        auto s = weak.lock();
-        if (!s || s->closed_) {
-          return;
-        }
-        if (!resume_now(*this, std::exchange(s->waiter_, {}))) {
-          s->pending_++;
-        }
-      };
-    stream->timer_ =
-      wall ? rclcpp::TimerBase::SharedPtr{node_.create_wall_timer(period, callback, callback_group_)}
-           : rclcpp::TimerBase::SharedPtr{node_.create_timer(period, callback, callback_group_)};
+      auto s = weak.lock();
+      if (!s || s->closed_) {
+        return;
+      }
+      if (!resume_now(*this, std::exchange(s->waiter_, {}))) {
+        s->pending_++;
+      }
+    };
+    if (wall) {
+      stream->timer_ = node_.create_wall_timer(period, callback, callback_group_);
+    } else {
+      stream->timer_ = node_.create_timer(period, callback, callback_group_);
+    }
     return stream;
   }
 
 public:
-
   template <typename Pred>
   Task<Result<void>> poll_until(
     Pred pred, std::chrono::nanoseconds interval, std::chrono::nanoseconds timeout)
