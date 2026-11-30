@@ -268,16 +268,16 @@ TEST_F(SimTimeSleepTest, SleepFollowsSimTime)
 {
   bool completed = false;
   auto coro = [&]() -> Task<void> {
-    co_await ctx_->sleep(1s);
+    co_await ctx_->sleep(100ms);
     completed = true;
   };
   auto task = ctx_->create_task(coro());
 
   // Simulated time is frozen, so the sleep must not complete on wall time.
-  spin_for(300ms);
+  spin_for(500ms);
   EXPECT_FALSE(completed);
 
-  publish_clock(2100ms);
+  publish_clock(1200ms);
   spin_until_done(task);
   ASSERT_TRUE(task.handle.done());
   EXPECT_TRUE(completed);
@@ -302,16 +302,16 @@ TEST_F(SimTimeSleepTest, TimerStreamFollowsSimTime)
 {
   int ticks = 0;
   auto coro = [&]() -> Task<void> {
-    auto timer = ctx_->create_timer(1s);
+    auto timer = ctx_->create_timer(100ms);
     co_await timer->next();
     ticks++;
   };
   auto task = ctx_->create_task(coro());
 
-  spin_for(300ms);
+  spin_for(500ms);
   EXPECT_EQ(ticks, 0);
 
-  publish_clock(2100ms);
+  publish_clock(1200ms);
   spin_until_done(task);
   ASSERT_TRUE(task.handle.done());
   EXPECT_EQ(ticks, 1);
