@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <functional>
 #include <rclcpp/rclcpp.hpp>
 #include <tf2_ros/static_transform_broadcaster.hpp>
 #include <tf2_ros/transform_broadcaster.hpp>
@@ -266,6 +267,43 @@ TEST_F(TfBufferTest, TransformThenWaiterDestroyed)
     executor_.spin_some();
     std::this_thread::sleep_for(10ms);
   }
+}
+
+// The transform arrives between await_ready and await_suspend, so check_pending runs too early.
+TEST_F(TfBufferTest, TransformArrivesBeforeSuspend)
+{
+  auto broadcaster = make_static_broadcaster(node_);
+  struct RacingAwaiter
+  {
+    TfBuffer::LookupTransformAwaiter inner;
+    std::function<void()> deliver;
+    bool await_ready() { return inner.await_ready(); }
+    auto await_suspend(std::coroutine_handle<> h)
+    {
+      deliver();
+      return inner.await_suspend(h);
+    }
+    auto await_resume() { return inner.await_resume(); }
+  };
+  auto deliver = [&]() {
+    broadcaster.sendTransform(make_transform("u", "v"));
+    auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (!tf_buffer_->lookup_transform("u", "v") && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(10ms);
+    }
+    std::this_thread::sleep_for(50ms);  // let check_pending finish
+  };
+
+  bool done = false;
+  auto coro = [&]() -> Task<void> {
+    auto result =
+      co_await RacingAwaiter{tf_buffer_->lookup_transform("u", "v", rclcpp::Time(0)), deliver};
+    EXPECT_EQ(result.child_frame_id, "v");
+    done = true;
+  };
+  auto task = ctx_->create_task(coro());
+  spin_until_done(task, 2s);
+  EXPECT_TRUE(done);
 }
 
 TEST_F(TfBufferTest, MultipleConcurrentLookups)

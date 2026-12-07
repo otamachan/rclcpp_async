@@ -127,7 +127,7 @@ public:
       return false;
     }
 
-    void await_suspend(std::coroutine_handle<> h)
+    bool await_suspend(std::coroutine_handle<> h)
     {
       request = std::make_shared<PendingRequest>();
       request->target_frame = target_frame;
@@ -135,12 +135,15 @@ public:
       request->time = time;
       waiting = std::make_shared<Waiting>(h);
       request->waiting = waiting;
-      tf.add_pending(request);
+      if (!tf.add_pending(request)) {
+        return false;
+      }
 
       register_cancel(cancel_cb_, token, tf.ctx_, waiting, [this]() {
         tf.remove_pending(request);
         cancelled = true;
       });
+      return true;
     }
 
     geometry_msgs::msg::TransformStamped await_resume()
@@ -161,10 +164,15 @@ public:
                                   nullptr};
   }
 
-  void add_pending(std::shared_ptr<PendingRequest> req)
+  // Returns false if the transform arrived since await_ready; check_pending would miss it.
+  bool add_pending(std::shared_ptr<PendingRequest> req)
   {
     std::lock_guard lock(mutex_);
+    if (try_fill(*req)) {
+      return false;
+    }
     pending_.push_back(std::move(req));
+    return true;
   }
 
   void remove_pending(const std::shared_ptr<PendingRequest> & req)
@@ -193,17 +201,25 @@ private:
       if (req->waiting.expired()) {
         return true;  // its awaiter is gone
       }
-      if (buffer_->canTransform(req->target_frame, req->source_frame, req->time)) {
-        try {
-          req->result = buffer_->lookupTransform(req->target_frame, req->source_frame, req->time);
-        } catch (const tf2::TransformException &) {
-          return false;
-        }
-        post_resume(ctx_, req->waiting);
-        return true;
+      if (!try_fill(*req)) {
+        return false;
       }
-      return false;
+      post_resume(ctx_, req->waiting);
+      return true;
     });
+  }
+
+  bool try_fill(PendingRequest & req)
+  {
+    if (!buffer_->canTransform(req.target_frame, req.source_frame, req.time)) {
+      return false;
+    }
+    try {
+      req.result = buffer_->lookupTransform(req.target_frame, req.source_frame, req.time);
+    } catch (const tf2::TransformException &) {
+      return false;
+    }
+    return true;
   }
 
   CoContext & ctx_;
