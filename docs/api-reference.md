@@ -65,7 +65,7 @@ Returned by `send_goal`. Yields feedback messages and holds the final result.
 |---|---|---|
 | `next()` | *awaitable* `optional<Feedback>` | Next feedback (`nullopt` when goal completes) |
 | `result()` | `WrappedResult` | Final result after the stream ends |
-| `cancel_goal()` | *awaitable* `CancelResponse::SharedPtr` | Request server-side cancellation and await the response |
+| `cancel_goal()` | *awaitable* `CancelResponse::SharedPtr` | Request server-side cancellation and await the response. Once the result has arrived, returns `ERROR_GOAL_TERMINATED` at once without sending a request |
 | `set_auto_cancel_on_stop(bool)` | `void` | Enable/disable auto-cancelling the in-flight goal when the awaiting task is cancelled (default: `true`) |
 
 ## Event
