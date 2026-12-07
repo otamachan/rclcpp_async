@@ -250,6 +250,46 @@ TEST_F(GoalStreamTest, CancelGoal)
   EXPECT_TRUE(goal_cancelled);
 }
 
+TEST_F(GoalStreamTest, CancelGoalAfterResult)
+{
+  create_accepting_server(1, 0);
+
+  for (int i = 0; i < 50; i++) {
+    executor_.spin_some();
+    std::this_thread::sleep_for(10ms);
+    if (action_client_->action_server_is_ready()) {
+      break;
+    }
+  }
+  ASSERT_TRUE(action_client_->action_server_is_ready());
+
+  int8_t return_code = -1;
+
+  auto coro = [&]() -> Task<void> {
+    Fibonacci::Goal goal;
+    goal.order = 1;
+    auto goal_result = co_await ctx_->send_goal<Fibonacci>(action_client_, goal);
+    if (!goal_result.ok()) {
+      EXPECT_TRUE(false) << "goal was not accepted";
+      co_return;
+    }
+
+    auto stream = *goal_result.value;
+    while (co_await stream->next()) {
+    }
+    // Returning from the result callback lets rclcpp_action forget the goal.
+    co_await ctx_->sleep(1ms);
+    auto resp = co_await stream->cancel_goal();
+    return_code = resp->return_code;
+  };
+
+  auto task = ctx_->create_task(coro());
+  spin_until_done(task, 10s);
+
+  ASSERT_TRUE(task.handle.done());
+  EXPECT_EQ(return_code, action_msgs::srv::CancelGoal::Response::ERROR_GOAL_TERMINATED);
+}
+
 TEST_F(GoalStreamTest, AlreadyCancelledIsImmediate)
 {
   create_accepting_server();

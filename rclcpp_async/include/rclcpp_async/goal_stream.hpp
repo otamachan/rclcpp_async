@@ -161,7 +161,17 @@ public:
     typename CancelResponse::SharedPtr response;
     std::shared_ptr<Waiting> waiting_;
 
-    bool await_ready() { return false; }
+    // rclcpp_action forgets a goal once its result arrives and then throws on
+    // async_cancel_goal, so answer as a server does for a terminated goal.
+    bool await_ready()
+    {
+      if (!stream.completed_) {
+        return false;
+      }
+      response = std::make_shared<CancelResponse>();
+      response->return_code = CancelResponse::ERROR_GOAL_TERMINATED;
+      return true;
+    }
 
     void await_suspend(std::coroutine_handle<> h);
 
